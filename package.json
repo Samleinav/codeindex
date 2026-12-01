@@ -1,0 +1,11 @@
+{
+  "name": "codeindex",
+  "version": "0.1.0",
+  "description": "Navigable, versioned code index and session handoff protocol for AI coding agents.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "codeindex": "scripts/codeindex.mjs" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test tests/" },
+  "keywords": ["ai-agents", "agent-skill", "claude-code", "codex", "code-index", "ctags", "documentation"]
+}

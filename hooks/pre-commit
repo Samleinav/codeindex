@@ -1,0 +1,29 @@
+#!/bin/sh
+# codeindex pre-commit hook: refuses commits while the code index is out of date.
+# Template: "node scripts/codeindex.mjs install-hook" writes it to .git/hooks/pre-commit with the real script path.
+SCRIPT="__CODEINDEX_SCRIPT__"
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: Node.js not found, codeindex not verified (install Node.js >= 22)."
+  exit 0
+fi
+
+node "$SCRIPT" scan --check
+status=$?
+if [ $status -eq 1 ]; then
+  echo ""
+  echo "pre-commit: codeindex is out of date."
+  echo "  1) node $SCRIPT scan"
+  echo "  2) git add codeindex"
+  echo "  3) commit again"
+  exit 1
+fi
+if [ $status -ne 0 ]; then
+  echo "pre-commit: codeindex could not be verified (exit $status); commit allowed."
+  exit 0
+fi
+if ! git diff --quiet -- codeindex; then
+  echo "pre-commit: codeindex/ has changes not added to this commit. Run: git add codeindex"
+  exit 1
+fi
+exit 0
