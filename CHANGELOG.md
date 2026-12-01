@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 — 2026-12-01
+
+- Fix: a line like `[SerializeField] private int _x;` was treated as an attribute line, so the next declaration inherited its doc comment. Only attribute-only lines are skipped now.
+- `find`: missing space before the description.
+
 ## 0.1.0 — 2026-12-01
 
 - First release: `init`, `scan [--check]`, `todo`, `find`, `changes`, `install-hook`, `version`.

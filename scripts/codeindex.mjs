@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseCSharp } from './lib/csharp.mjs';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const DIR = 'codeindex';
 const GEN_MARK = '<!-- codeindex:generated — do not edit by hand (except the Notes block). Descriptions live in codeindex/data/<unit>.json -->';
 const NOTES_BEGIN = '<!-- codeindex:notes -->';
@@ -210,7 +210,9 @@ const COMMENT_LINE = /^(\/\/\/|\/\/|--|#(?![!\[])(?!\s*(?:region|endregion|if|en
 /** Doc comment directly above a declaration (any comment syntax), skipping attributes/decorators. */
 function leadingDoc(lines, line) {
   let j = line - 2;
-  while (j >= 0 && /^\s*(\[|@|#\[)/.test(lines[j])) j--; // attributes / decorators
+  // Skip lines that hold only attributes/decorators ("[Tooltip(...)]", "@decorator(...)", "#[derive(...)]").
+  // A line like "[SerializeField] private int _x;" is a declaration, not an attribute line.
+  while (j >= 0 && /^\s*(?:(?:#?\[[^\]]*\]\s*)+|@[\w.]+(?:\(.*\))?)\s*(?:\/\/.*)?$/.test(lines[j])) j--;
   const block = [];
   while (j >= 0) {
     const t = lines[j].trim();
@@ -721,7 +723,7 @@ function find(root, query) {
       if (`${f.rel} ${fileDesc(f)}`.toLowerCase().includes(q)) hits.push({ score: 2, text: `file   ${f.rel}  [${u.cfg.id}] — ${fileDesc(f)}` });
       for (const s of f.symbols) {
         const hay = `${s.name} ${s.signature} ${symbolDesc(s)}`.toLowerCase();
-        if (hay.includes(q)) hits.push({ score: s.name.toLowerCase() === q ? 4 : s.name.toLowerCase().includes(q) ? 3 : 1, text: `symbol ${f.rel}:${s.line}  [${u.cfg.id}]  ${s.scope ? s.scope + ' › ' : ''}${s.signature} —${symbolDesc(s) || '(no description)'}` });
+        if (hay.includes(q)) hits.push({ score: s.name.toLowerCase() === q ? 4 : s.name.toLowerCase().includes(q) ? 3 : 1, text: `symbol ${f.rel}:${s.line}  [${u.cfg.id}]  ${s.scope ? s.scope + ' › ' : ''}${s.signature} — ${symbolDesc(s) || '(no description)'}` });
       }
     }
   }

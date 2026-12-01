@@ -90,6 +90,24 @@ test('hand-written blocks are preserved', () => {
   assert.match(read(root, 'MAP.md'), /\[Messaging\]\(systems\/messaging\.md\)/);
 });
 
+test('a doc comment belongs only to the declaration right below it', () => {
+  const root = project();
+  fs.writeFileSync(path.join(root, 'src', 'core', 'Fields.cs'), [
+    'namespace Demo {',
+    '  public class Fields {',
+    '    /// <summary>First field.</summary>',
+    '    [SerializeField] public int First;',
+    '    [Tooltip("Second from tooltip.")]',
+    '    [SerializeField] public int Second;',
+    '  }',
+    '}',
+  ].join('\n'));
+  run(root, ['init']);
+  const unit = read(root, 'units/core.md');
+  assert.match(unit, /`int First` \| First field\. \|/);
+  assert.match(unit, /`int Second` \| Second from tooltip\. \|/);
+});
+
 test('find returns file and line', () => {
   const root = project();
   run(root, ['init']);
