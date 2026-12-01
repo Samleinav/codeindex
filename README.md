@@ -13,8 +13,23 @@ MAP.md            what the project is, its systems, its folder tree
 
 It also gives multi-agent work a paper trail: every session leaves a `CHANGELOG.md` entry and an updated `STATE.md`, generated docs carry versions and per-change changelogs, and a git hook refuses commits while the index is stale. When one agent runs out of quota, another (Claude Code, Codex, Antigravity, Cursor…) picks up from `STATE.md` and `codeindex changes` without re-reading the project.
 
+## Plan first
+
+codeindex works on top of a **plan**. The index says *where* code is; only a plan says *what* to do next and *what* to record:
+
+| Question | Where |
+|---|---|
+| What to do, in what order | The plan: phases (or sprints, milestones) with Markdown task checkboxes |
+| Where things are in the code | The index: MAP → systems → units → file:line |
+| Where we are, what happened | `STATE.md` and `CHANGELOG.md` |
+
+The plan format is deliberately plain: `- [ ]` open, `- [x]` done, `- [-]` deferred — in one `PLAN.md` (each heading with checkboxes is a phase) or in one document per phase. `codeindex plan` reads it and prints progress, the current phase and the next task.
+
+When there is no plan — whether the user asks for "a landing page" or "a big open-world game" — the agent does not start coding. It asks the user whether to build the plan together now, or to refine it from their ideas until they say it is ready, sized to the request and helped by any planning skills the agent has. A request outside the plan is placed in the plan first. Start from [`templates/PLAN.md`](templates/PLAN.md).
+
 ## Features
 
+- **Plan-driven.** Work is tracked against phases and task checkboxes; `plan` shows where the project stands and what comes next.
 - **Any language.** Symbols come from [Universal Ctags](https://ctags.io) (100+ languages) plus a built-in C# scanner (ctags misses C# generic methods).
 - **Descriptions from your doc comments** (`///`, `/** */`, `#`, docstrings). Gaps are listed by `todo` and can be filled in a JSON file when a comment is not possible.
 - **Hand-written where it matters, generated where it rots.** `MAP.md`, `STATE.md`, `CHANGELOG.md` and system docs are written by agents; file/symbol tables, line numbers and the folder tree are generated. Generated blocks never overwrite hand-written text.
@@ -50,6 +65,7 @@ Agents without skill support follow the section you paste into `AGENTS.md` (step
 ```bash
 CI="node .claude/skills/codeindex/scripts/codeindex.mjs"
 $CI init           # creates codeindex/ with a guessed config and templates, then scans
+$CI plan           # no plan yet? agree one with the user (templates/PLAN.md), set "plan" in codeindex.json
 # edit codeindex/codeindex.json: real systems and units (glob paths), descriptions
 $CI scan
 $CI todo           # symbols and files without a description
@@ -63,7 +79,7 @@ Then write `codeindex/MAP.md` and `codeindex/STATE.md`, and paste [`templates/AG
 
 | File | Written by | Content |
 |---|---|---|
-| `codeindex/codeindex.json` | agent | Systems, units (globs → system), excludes, parsers, visibility rules |
+| `codeindex/codeindex.json` | agent | Plan location, systems, units (globs → system), excludes, parsers, visibility rules |
 | `MAP.md` | agent + generated blocks | Overview, systems table, folder tree, where to look, conventions |
 | `INDEX.md` | generated | Every unit and file with a short description |
 | `STATE.md` | agent | Current status, what is in progress right now, next steps, open issues |
@@ -98,6 +114,7 @@ Example of a unit doc:
 | Command | Purpose |
 |---|---|
 | `init` | Create `codeindex/` (config guess + templates) and scan |
+| `plan` | Phases and task checkboxes: progress, current phase, next task, deferred; exit 1 when there is no plan |
 | `scan` | Refresh symbols, render docs, bump versions |
 | `scan --check` | Exit 0 up to date · 1 stale · 2 cannot verify (missing tool) |
 | `todo [unit]` | List symbols/files without a description |

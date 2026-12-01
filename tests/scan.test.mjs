@@ -136,6 +136,59 @@ test('changes shows In progress, only new index lines, and warns about unlogged 
   assert.doesNotMatch(run(root, ['changes'], '2026-01-02').stdout, /WARNING/, 'a pending CHANGELOG entry means the session is being closed');
 });
 
+test('plan: missing plan exits 1 with guidance; init and changes mention it', () => {
+  const root = project();
+  const init = run(root, ['init']);
+  assert.match(init.stdout, /no plan yet/);
+  const r = run(root, ['plan']);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /build the plan together now, or refine it from their ideas/);
+  assert.match(r.stdout, /templates\/PLAN\.md/);
+});
+
+test('plan: one file, each heading with checkboxes is a phase; fences ignored; deferred does not block', () => {
+  const root = project();
+  fs.writeFileSync(path.join(root, 'PLAN.md'), [
+    '# Plan — Demo',
+    '## Phase 1 — Base',
+    '- [x] 1.1 Bus — done when tests pass',
+    '- [-] 1.2 Logo — waiting for the user',
+    '### Phase 2 — Shop',
+    '```',
+    '- [ ] not a task',
+    '```',
+    '- [x] 2.1 Cart',
+    '- [ ] 2.2 **Checkout** — done when `pay()` works',
+    '## Notes',
+    'No tasks here.',
+  ].join('\n'));
+  run(root, ['init']);
+  const r = run(root, ['plan']);
+  assert.match(r.stdout, /^Plan: PLAN\.md/, 'PLAN.md is found without a "plan" key');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ Phase 1 — Base {2}1\/2 \(1 deferred\)/);
+  assert.match(r.stdout, /▶ Phase 2 — Shop {2}1\/2/);
+  assert.doesNotMatch(r.stdout, /Notes/);
+  assert.match(r.stdout, /Next task: PLAN\.md:10 {2}2\.2 Checkout — done when pay\(\) works/);
+  assert.match(r.stdout, /Deferred:\n {2}PLAN\.md:4 {2}1\.2 Logo/);
+});
+
+test('plan: one document per phase via globs, natural order, all done', () => {
+  const root = project();
+  fs.mkdirSync(path.join(root, 'docs', 'phases'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'docs', 'phases', 'phase-10.md'), '# Ten\n- [x] a\n');
+  fs.writeFileSync(path.join(root, 'docs', 'phases', 'phase-2.md'), '# Two\n- [x] b\n');
+  run(root, ['init']);
+  const cfgPath = path.join(root, 'codeindex', 'codeindex.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.plan = { overview: null, phases: ['docs/phases/*.md'] };
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg));
+  const r = run(root, ['plan']);
+  assert.equal(r.status, 0);
+  assert.ok(r.stdout.indexOf('Two') < r.stdout.indexOf('Ten'), 'natural order');
+  assert.match(r.stdout, /All phases done\. Next: plan the next phase with the user/);
+});
+
 test('find returns file and line', () => {
   const root = project();
   run(root, ['init']);

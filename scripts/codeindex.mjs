@@ -4,6 +4,7 @@
 //
 // Commands (run from anywhere inside the project, or pass --root <dir>):
 //   init                 create codeindex/ with a starter config and templates, then scan
+//   plan                 phases and task checkboxes from the plan in codeindex.json: progress, current phase, next task
 //   scan [--check]       refresh symbols, render docs, bump versions; --check only verifies (exit 1 if stale)
 //   todo [unit]          list symbols/files that still need a description
 //   find <text>          search units, files and symbols (name, signature, description)
@@ -21,8 +22,9 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseCSharp } from './lib/csharp.mjs';
 
-const VERSION = '0.1.2';
+const VERSION = '0.2.0';
 const DIR = 'codeindex';
+const PLAN_CANDIDATES = ['PLAN.md', 'ROADMAP.md', 'docs/PLAN.md', 'docs/ROADMAP.md'];
 const GEN_MARK = '<!-- codeindex:generated — do not edit by hand (except the Notes block). Descriptions live in codeindex/data/<unit>.json -->';
 const NOTES_BEGIN = '<!-- codeindex:notes -->';
 const NOTES_END = '<!-- codeindex:notes-end -->';
@@ -49,8 +51,8 @@ function main() {
 try {
   if (Number(process.versions.node.split('.')[0]) < 22) { console.error(INSTALL.node); process.exit(2); }
   if (command === 'version' || command === '--version') { console.log(VERSION); process.exit(0); }
-  if (!['init', 'scan', 'todo', 'find', 'changes', 'install-hook'].includes(command)) {
-    const header = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).slice(0, 18).map((l) => l.slice(3));
+  if (!['init', 'plan', 'scan', 'todo', 'find', 'changes', 'install-hook'].includes(command)) {
+    const header = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).slice(0, 19).map((l) => l.slice(3));
     console.log(`codeindex ${VERSION}\n` + header.join('\n'));
     process.exit(command === 'help' || command === '--help' ? 0 : 2);
   }
@@ -58,6 +60,7 @@ try {
   const today = process.env.CODEINDEX_TODAY || new Date().toLocaleDateString('sv-SE');
   switch (command) {
     case 'init': process.exit(init(root, today));
+    case 'plan': process.exit(planCommand(root));
     case 'scan': process.exit(scan(root, today, flag('--check')));
     case 'todo': process.exit(todo(root, positional()[0]));
     case 'find': process.exit(find(root, positional().join(' ')));
@@ -670,17 +673,20 @@ function init(root, today) {
     parsers: { '.cs': 'csharp', '.md': 'none', '.json': 'none', '.txt': 'none' },
     visibility: { includePrivate: false, alwaysNames: [], alwaysAttributes: [] },
     tree: { depth: 3, ignore: [] },
+    plan: { overview: PLAN_CANDIDATES.find((p) => fs.existsSync(path.join(root, p))) || null, phases: [] },
   };
   fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
   }
   const templates = {
     'MAP.md': `# Map — ${name}\n\n**Version:** 0.1 · Hand-written overview with generated blocks. Read this first; then [INDEX](INDEX.md) to locate files, [STATE](STATE.md) for current status.\n\n## What this is\n\n_TODO: one paragraph._\n\n## Systems\n\n<!-- codeindex:begin systems -->\n<!-- codeindex:end systems -->\n\n## Structure\n\n<!-- codeindex:begin tree -->\n<!-- codeindex:end tree -->\n\n## Where to look\n\n| Looking for | Go to |\n|---|---|\n| _TODO_ | |\n\n## Conventions\n\n_TODO: rules every agent must follow in this codebase._\n\n## Changelog\n\n### 0.1 — ${today}\n\n- Created.\n`,
-    'STATE.md': `# State — ${name}\n\n**Version:** 0.1 · **Updated:** ${today}\n\n## Now\n\n_TODO: current phase / goal._\n\n## In progress\n\n_Nothing._\n\n## Next\n\n1. _TODO_\n\n## Open issues\n\n_None._\n\n## Changelog\n\n### 0.1 — ${today}\n\n- Created.\n`,
-    'CHANGELOG.md': `# Changelog — ${name}\n\nOne entry per work session, newest first. Each entry: date, agent, summary, units touched, commits.\n\n## ${today} — setup\n\n- **Summary:** codeindex initialized.\n`,
+    'STATE.md': `# State — ${name}\n\n**Version:** 0.1 · **Updated:** ${today}\n\n## Now\n\n_TODO: current phase and goal (run \"plan\")._\n\n## In progress\n\n_Nothing._\n\n## Next\n\n1. _TODO_\n\n## Open issues\n\n_None._\n\n## Changelog\n\n### 0.1 — ${today}\n\n- Created.\n`,
+    'CHANGELOG.md': `# Changelog — ${name}\n\nOne entry per work session, newest first. Each entry: date, agent, summary, plan tasks done or advanced, units touched, commits, notes for the next agent.\n\n## ${today} — setup\n\n- **Summary:** codeindex initialized.\n`,
   };
   for (const [file, content] of Object.entries(templates)) { const p = path.join(dir, file); if (!fs.existsSync(p)) fs.writeFileSync(p, content); }
   console.log(`codeindex: created ${path.relative(process.cwd(), dir) || DIR}/ — review codeindex.json (units, systems), then scan`);
-  return scan(root, today, false);
+  const status = scan(root, today, false);
+  if (!readPlan(root, loadConfig(root))) console.log('\ncodeindex: no plan yet. Before writing code, agree one with the user (phases with "- [ ]" tasks) and set "plan" in codeindex.json — run "plan" for how.');
+  return status;
 }
 
 /** Command todo: lists files and symbols without description. */
@@ -751,6 +757,7 @@ function changes(root, since) {
   const committed = git('diff', '--name-only', `${since}..HEAD`).stdout.trim().split('\n').filter(Boolean);
   const pending = git('status', '--porcelain', '-uall').stdout.split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^"|"$/g, ''));
   console.log(`Since ${since} (last commit that touched ${DIR}/CHANGELOG.md unless --since was given)\n`);
+  console.log(`Plan: ${planLine(root, cfg)}\n`);
   const progress = markdownSection(readText(path.join(root, DIR, 'STATE.md')) || '', 'In progress');
   if (progress !== null) console.log('In progress (STATE.md):\n' + (progress ? progress.split('\n').map((l) => '  ' + l).join('\n') : '  (nothing)') + '\n');
   console.log('Commits:\n' + (log ? log.split('\n').map((l) => '  ' + l).join('\n') : '  (none)'));
@@ -778,6 +785,105 @@ function changes(root, since) {
   if (!explicit && !logged && (log || pending.length)) {
     console.log(`\nWARNING: this work has no ${DIR}/CHANGELOG.md entry yet. If it is not yours, the previous session ended without closing (out of quota?): read "In progress" above and the files listed, then continue it and log it in your own entry.`);
   }
+  return 0;
+}
+
+/**
+ * Reads the plan named by codeindex.json "plan": { overview, phases }. Each file in "phases" (globs, natural order) is one
+ * phase; with no phase files, each heading of the overview that holds checkboxes is one phase. Tasks are Markdown
+ * checkboxes outside code fences: "- [ ]" open, "- [x]" done, "- [-]" deferred (does not block the phase).
+ * Returns null when no plan file exists.
+ */
+function readPlan(root, cfg) {
+  // No "plan" key at all: fall back to a conventional file name.
+  const conf = cfg.plan || { overview: PLAN_CANDIDATES.find((p) => fs.existsSync(path.join(root, p))) || null, phases: [] };
+  const overview = conf.overview && fs.existsSync(path.join(root, conf.overview)) ? conf.overview : null;
+  const files = [...new Set((conf.phases || []).flatMap((g) => fs.globSync(g, { cwd: root }).map((f) => f.split(path.sep).join('/'))))]
+    .filter((f) => fs.statSync(path.join(root, f)).isFile())
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const phases = [];
+  const parse = (rel, perHeading) => {
+    const lines = (readText(path.join(root, rel)) || '').split('\n');
+    let fence = false;
+    let current = null;
+    let fileTitle = null;
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (/^\s*(```|~~~)/.test(l)) { fence = !fence; continue; }
+      if (fence) continue;
+      const h = /^(#{1,6})\s+(.*)$/.exec(l);
+      if (h) {
+        if (h[1].length === 1 && fileTitle === null) fileTitle = h[2].trim();
+        if (perHeading && h[1].length > 1) current = { source: rel, line: i + 1, title: h[2].trim(), tasks: [] };
+        continue;
+      }
+      const t = /^\s*[-*+] \[([ xX-])\]\s+(.*)$/.exec(l);
+      if (!t) continue;
+      if (!perHeading && !current) current = { source: rel, line: 1, title: '', tasks: [] };
+      if (!current) continue;
+      if (!phases.includes(current)) phases.push(current);
+      const mark = t[1].toLowerCase();
+      current.tasks.push({ line: i + 1, state: mark === 'x' ? 'done' : mark === '-' ? 'deferred' : 'open', text: t[2].replace(/\*\*|`/g, '').trim() });
+    }
+    if (!perHeading) {
+      if (!current) phases.push(current = { source: rel, line: 1, title: '', tasks: [] });
+      current.title = fileTitle || rel;
+    }
+  };
+  if (files.length) for (const rel of files) parse(rel, false);
+  else if (overview) parse(overview, true);
+  if (!overview && !files.length) return null;
+  return { overview, phases };
+}
+
+/** Status of a plan phase: done (no open tasks), current (first with open tasks or none yet), or todo. */
+function phaseSummary(plan) {
+  const current = plan.phases.find((p) => p.tasks.length === 0 || p.tasks.some((t) => t.state === 'open')) || null;
+  const next = current ? current.tasks.find((t) => t.state === 'open') || null : null;
+  return { current, next };
+}
+
+/** One-line description of where the plan stands (current phase and next task), used by plan and changes. */
+function planLine(root, cfg) {
+  const plan = readPlan(root, cfg);
+  if (!plan) return 'none — agree one with the user before coding (run "plan")';
+  const { current, next } = phaseSummary(plan);
+  if (!current) return `all ${plan.phases.length} phase(s) done — plan the next phase with the user${plan.overview ? ` (overview: ${plan.overview})` : ''}`;
+  const done = current.tasks.filter((t) => t.state !== 'open').length;
+  return `${current.title} (${done}/${current.tasks.length})` + (next ? ` · next: ${current.source}:${next.line} ${next.text}` : ' · no tasks yet: write them with the user');
+}
+
+/** Command plan: phases with task progress, the current phase and its next open task; exit 1 when there is no plan. */
+function planCommand(root) {
+  const cfg = loadConfig(root);
+  const plan = readPlan(root, cfg);
+  if (!plan) {
+    const template = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'PLAN.md');
+    console.log([
+      'codeindex: no plan.',
+      'codeindex records work against a plan: phases (or sprints, milestones) with "- [ ]" tasks, each with a done criterion.',
+      'Before writing code, ask the user how to make it: build the plan together now, or refine it from their ideas until they say it is ready.',
+      'Size it to the request (a small site: one phase, a few tasks; a large game: many phases, one doc per phase). Use planning skills if your environment has them.',
+      `Template: ${path.relative(root, template).split(path.sep).join('/')}`,
+      `Then set "plan" in ${DIR}/codeindex.json, e.g. { "overview": "PLAN.md", "phases": [] } or { "overview": "docs/plan.md", "phases": ["docs/phases/*.md"] }.`,
+    ].join('\n'));
+    return 1;
+  }
+  const { current, next } = phaseSummary(plan);
+  console.log(`Plan: ${plan.overview || '(no overview)'} · ${plan.phases.length} phase(s)\n`);
+  for (const p of plan.phases) {
+    const open = p.tasks.filter((t) => t.state === 'open').length;
+    const done = p.tasks.filter((t) => t.state === 'done').length;
+    const deferred = p.tasks.length - open - done;
+    const mark = p === current ? '▶' : open || !p.tasks.length ? ' ' : '✓';
+    console.log(`  ${mark} ${p.title}  ${done}/${p.tasks.length}${deferred ? ` (${deferred} deferred)` : ''}  — ${p.source}${p.line > 1 ? ':' + p.line : ''}`);
+  }
+  console.log('');
+  if (!current) console.log(`All phases done. Next: plan the next phase with the user${plan.overview ? ` (overview: ${plan.overview})` : ''}.`);
+  else if (!next) console.log(`Current: ${current.title} — no tasks yet: write them with the user (${current.source}).`);
+  else console.log(`Current: ${current.title}\nNext task: ${current.source}:${next.line}  ${next.text}`);
+  const deferred = plan.phases.flatMap((p) => p.tasks.filter((t) => t.state === 'deferred').map((t) => `  ${p.source}:${t.line}  ${t.text}`));
+  if (deferred.length) console.log('\nDeferred:\n' + deferred.join('\n'));
   return 0;
 }
 

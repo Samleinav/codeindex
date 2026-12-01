@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 — 2026-12-01
+
+- **Plan first.** codeindex now works against a plan: phases (or sprints, milestones) with Markdown task checkboxes — `[ ]` open, `[x]` done, `[-]` deferred. New `plan` command shows progress per phase, the current phase, the next open task and deferred tasks; exit 1 when there is no plan, printing how to make one with the user.
+- `codeindex.json` gets `"plan": { "overview", "phases" }` (one file with a phase per heading, or one document per phase via globs). Without a `plan` key, `PLAN.md` / `ROADMAP.md` (root or `docs/`) is used; `init` writes the key and warns when there is no plan.
+- `changes` starts with the plan line (current phase and next task).
+- Protocol: check the plan before building anything; with no plan, agree one with the user (together now, or refined from their ideas until they say it is ready), using planning skills when available. CHANGELOG entries list plan tasks. New `templates/PLAN.md`.
+
 ## 0.1.2 — 2026-12-01
 
 - `STATE.md` gets an `## In progress` section; the protocol asks agents to fill it before each task, so a session that runs out of quota still leaves a trace.
