@@ -7,7 +7,7 @@
 //   scan [--check]       refresh symbols, render docs, bump versions; --check only verifies (exit 1 if stale)
 //   todo [unit]          list symbols/files that still need a description
 //   find <text>          search units, files and symbols (name, signature, description)
-//   changes [--since R]  what changed since the last CHANGELOG commit (or rev R): commits, files, units
+//   changes [--since R]  since the last CHANGELOG commit (or rev R): STATE "In progress", commits, files by unit, new index entries; warns about unlogged work
 //   install-hook         install a git pre-commit hook that refuses commits with a stale index
 //   version              print the codeindex version
 //
@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseCSharp } from './lib/csharp.mjs';
 
-const VERSION = '0.1.1';
+const VERSION = '0.1.2';
 const DIR = 'codeindex';
 const GEN_MARK = '<!-- codeindex:generated — do not edit by hand (except the Notes block). Descriptions live in codeindex/data/<unit>.json -->';
 const NOTES_BEGIN = '<!-- codeindex:notes -->';
@@ -675,7 +675,7 @@ function init(root, today) {
   }
   const templates = {
     'MAP.md': `# Map — ${name}\n\n**Version:** 0.1 · Hand-written overview with generated blocks. Read this first; then [INDEX](INDEX.md) to locate files, [STATE](STATE.md) for current status.\n\n## What this is\n\n_TODO: one paragraph._\n\n## Systems\n\n<!-- codeindex:begin systems -->\n<!-- codeindex:end systems -->\n\n## Structure\n\n<!-- codeindex:begin tree -->\n<!-- codeindex:end tree -->\n\n## Where to look\n\n| Looking for | Go to |\n|---|---|\n| _TODO_ | |\n\n## Conventions\n\n_TODO: rules every agent must follow in this codebase._\n\n## Changelog\n\n### 0.1 — ${today}\n\n- Created.\n`,
-    'STATE.md': `# State — ${name}\n\n**Version:** 0.1 · **Updated:** ${today}\n\n## Now\n\n_TODO: current phase / goal._\n\n## Next\n\n1. _TODO_\n\n## Open issues\n\n_None._\n\n## Changelog\n\n### 0.1 — ${today}\n\n- Created.\n`,
+    'STATE.md': `# State — ${name}\n\n**Version:** 0.1 · **Updated:** ${today}\n\n## Now\n\n_TODO: current phase / goal._\n\n## In progress\n\n_Nothing._\n\n## Next\n\n1. _TODO_\n\n## Open issues\n\n_None._\n\n## Changelog\n\n### 0.1 — ${today}\n\n- Created.\n`,
     'CHANGELOG.md': `# Changelog — ${name}\n\nOne entry per work session, newest first. Each entry: date, agent, summary, units touched, commits.\n\n## ${today} — setup\n\n- **Summary:** codeindex initialized.\n`,
   };
   for (const [file, content] of Object.entries(templates)) { const p = path.join(dir, file); if (!fs.existsSync(p)) fs.writeFileSync(p, content); }
@@ -734,10 +734,11 @@ function find(root, query) {
   return 0;
 }
 
-/** Command changes: commits and changed files by unit since the last CHANGELOG commit (or --since). */
+/** Command changes: STATE's "In progress" note, commits, changed files by unit and new index entries since the last CHANGELOG commit (or --since); warns when that work was never logged. */
 function changes(root, since) {
   const git = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' });
   if (git('rev-parse', '--git-dir').status !== 0) { console.error('changes: not a git repository'); return 2; }
+  const explicit = Boolean(since);
   if (!since) {
     const last = git('log', '-1', '--format=%h', '--', `${DIR}/CHANGELOG.md`).stdout.trim();
     since = last || git('rev-list', '--max-parents=0', 'HEAD').stdout.trim().split('\n')[0];
@@ -750,6 +751,8 @@ function changes(root, since) {
   const committed = git('diff', '--name-only', `${since}..HEAD`).stdout.trim().split('\n').filter(Boolean);
   const pending = git('status', '--porcelain', '-uall').stdout.split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^"|"$/g, ''));
   console.log(`Since ${since} (last commit that touched ${DIR}/CHANGELOG.md unless --since was given)\n`);
+  const progress = markdownSection(readText(path.join(root, DIR, 'STATE.md')) || '', 'In progress');
+  if (progress !== null) console.log('In progress (STATE.md):\n' + (progress ? progress.split('\n').map((l) => '  ' + l).join('\n') : '  (nothing)') + '\n');
   console.log('Commits:\n' + (log ? log.split('\n').map((l) => '  ' + l).join('\n') : '  (none)'));
   const summarize = (title, files) => {
     const byUnit = new Map();
@@ -759,11 +762,34 @@ function changes(root, since) {
   };
   summarize('Committed changes by unit', committed);
   summarize('Uncommitted changes by unit', pending);
-  const date = git('log', '-1', '--format=%cs', since).stdout.trim();
-  const state = JSON.parse(readText(path.join(root, DIR, 'data', 'state.json')) || '{"docs":{}}');
-  const entries = Object.entries(state.docs || {}).flatMap(([id, d]) => (d.changelog || []).filter((e) => !date || e.date >= date).map((e) => `  ${id} ${e.version} (${e.date}): ${e.changes.slice(0, 6).join(' · ')}${e.changes.length > 6 ? ' …' : ''}`));
-  console.log('\nIndex changelog entries since then:\n' + (entries.length ? entries.join('\n') : '  (none)'));
+  // Only index changelog lines that did not exist at `since` (versions are per day, so dates alone are too coarse).
+  const parseState = (text) => { try { return JSON.parse(text || '{"docs":{}}'); } catch { return { docs: {} }; } };
+  const old = git('show', `${since}:${DIR}/data/state.json`);
+  const before = parseState(old.status === 0 ? old.stdout : '');
+  const now = parseState(readText(path.join(root, DIR, 'data', 'state.json')));
+  const entries = [];
+  for (const [id, d] of Object.entries(now.docs || {})) {
+    const seen = new Set(((before.docs || {})[id]?.changelog || []).flatMap((e) => e.changes));
+    const fresh = (d.changelog || []).flatMap((e) => e.changes).filter((c) => !seen.has(c));
+    if (fresh.length) entries.push(`  ${id} ${d.version}: ${fresh.slice(0, 6).join(' · ')}${fresh.length > 6 ? ` … (+${fresh.length - 6})` : ''}`);
+  }
+  console.log('\nIndex changes since then:\n' + (entries.length ? entries.join('\n') : '  (none)'));
+  const logged = pending.includes(`${DIR}/CHANGELOG.md`);
+  if (!explicit && !logged && (log || pending.length)) {
+    console.log(`\nWARNING: this work has no ${DIR}/CHANGELOG.md entry yet. If it is not yours, the previous session ended without closing (out of quota?): read "In progress" above and the files listed, then continue it and log it in your own entry.`);
+  }
   return 0;
+}
+
+/** Body of the markdown "## <title>" section (trimmed), or null when the section does not exist. */
+function markdownSection(text, title) {
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => l.trim().toLowerCase() === `## ${title}`.toLowerCase());
+  if (start < 0) return null;
+  let end = start + 1;
+  while (end < lines.length && !/^##?\s/.test(lines[end])) end++;
+  const body = lines.slice(start + 1, end).join('\n').trim();
+  return /^_(nothing|none)\.?_$/i.test(body) ? '' : body;
 }
 
 /** Command install-hook: writes the git pre-commit hook from hooks/pre-commit with this script's path. */

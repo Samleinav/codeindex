@@ -108,6 +108,34 @@ test('a doc comment belongs only to the declaration right below it', () => {
   assert.match(unit, /`int Second` \| Second from tooltip\. \|/);
 });
 
+test('changes shows In progress, only new index lines, and warns about unlogged work', () => {
+  const root = project();
+  run(root, ['init'], '2026-01-01');
+  const git = (...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: root, encoding: 'utf8' });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'start');
+
+  let out = run(root, ['changes'], '2026-01-01').stdout;
+  assert.match(out, /In progress \(STATE\.md\):\n  \(nothing\)/);
+  assert.match(out, /Index changes since then:\n  \(none\)/, 'same-day entries that already existed are not listed');
+  assert.doesNotMatch(out, /WARNING/);
+
+  const statePath = path.join(root, 'codeindex', 'STATE.md');
+  fs.writeFileSync(statePath, fs.readFileSync(statePath, 'utf8').replace('_Nothing._', 'Adding Bus.Stop; next: tests.'));
+  const file = path.join(root, 'src', 'core', 'Bus.cs');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('public void Clear() { }', 'public void Clear() { }\n    /// <summary>Stops.</summary>\n    public void Stop() { }'));
+  run(root, ['scan'], '2026-01-02');
+  out = run(root, ['changes'], '2026-01-02').stdout;
+  assert.match(out, /  Adding Bus\.Stop; next: tests\./);
+  assert.match(out, /units\/core\.md 0\.2: \+ `Bus\.Stop`: `void Stop\(\)`/);
+  assert.match(out, /WARNING: this work has no codeindex\/CHANGELOG\.md entry/);
+
+  const logPath = path.join(root, 'codeindex', 'CHANGELOG.md');
+  fs.appendFileSync(logPath, '\n## 2026-01-01 — test\n');
+  assert.doesNotMatch(run(root, ['changes'], '2026-01-02').stdout, /WARNING/, 'a pending CHANGELOG entry means the session is being closed');
+});
+
 test('find returns file and line', () => {
   const root = project();
   run(root, ['init']);

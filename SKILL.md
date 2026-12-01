@@ -23,7 +23,7 @@ Script: `scripts/codeindex.mjs` in this skill folder (in a project that vendors 
 | `codeindex.json` | agent | Config: project, **systems**, **units** (glob paths → system), excludes, parsers, visibility |
 | `MAP.md` | agent + generated blocks | Overview, systems table, folder tree, "where to look", conventions |
 | `INDEX.md` | generated | Lookup: every unit and file with a short description |
-| `STATE.md` | agent | Current status, next steps, open issues (the handoff baton) |
+| `STATE.md` | agent | Current status, In progress, next steps, open issues (the handoff baton) |
 | `CHANGELOG.md` | agent | One entry per session: summary, units touched, commits, notes |
 | `systems/<id>.md` | agent + generated `units` block | How a system works, its units, references |
 | `units/<id>.md` | generated (+ hand-written Notes block) | Files → types → members: line, signature, description |
@@ -41,7 +41,7 @@ Generated blocks sit between `<!-- codeindex:begin NAME -->` and `<!-- codeindex
 | `CI scan --check` | Exit 0 up to date · 1 stale · 2 cannot verify (missing tool). For hooks/CI |
 | `CI todo [unit]` | Symbols/files without a description |
 | `CI find <text>` | Search systems, units, files, symbols → `file:line` |
-| `CI changes [--since <rev>]` | Commits and changed files by unit since the last CHANGELOG commit — use when resuming or reviewing |
+| `CI changes [--since <rev>]` | STATE's "In progress" note, commits, changed files by unit and new index entries since the last CHANGELOG commit; warns about unlogged work — use when resuming or reviewing |
 | `CI install-hook` | Git pre-commit hook that refuses commits while the index is stale |
 | `CI version` | Installed codeindex version |
 
@@ -49,7 +49,9 @@ Generated blocks sit between `<!-- codeindex:begin NAME -->` and `<!-- codeindex
 
 **Navigate (finding where to work):** read `MAP.md` → the relevant `systems/<id>.md` → `units/<id>.md` → open the file only around the listed line. Or `CI find <name>`. Do not scan the whole codebase when the index can answer.
 
-**Resume (start of session):** read `STATE.md`, then `CHANGELOG.md` entries newer than your last one, then `CI changes` for unlogged work. If `CI scan --check` reports stale, the previous agent forgot to scan: run `CI scan` and mention it.
+**Resume (start of session):** read `STATE.md`, then `CHANGELOG.md` entries newer than your last one, then `CI changes` for unlogged work. If it warns that work has no CHANGELOG entry, the previous session never closed (usually out of quota): its "In progress" note and the listed files say where it stopped — continue from there. If `CI scan --check` reports stale, the previous agent forgot to scan: run `CI scan` and mention it.
+
+**Before each task:** write one line under `## In progress` in `STATE.md`: the task, the files you will touch, and the next step (update it when the step changes). It costs nothing and is the only trace left if you run out of quota before closing; it need not be committed.
 
 **After editing code:**
 1. Give every new/changed public symbol a one-line doc comment in code (`///`, `/** */`, `#`, docstring). That *is* its description. Only when a comment is impossible, fill `data/<unit>.json`.
@@ -60,7 +62,7 @@ Generated blocks sit between `<!-- codeindex:begin NAME -->` and `<!-- codeindex
 **Close (end of session, or before running out of quota):**
 1. `CI scan` (and `CI scan --check` → 0).
 2. `CHANGELOG.md`: new entry at the top (date, agent+model, summary, units, commits, notes for the next agent).
-3. `STATE.md`: update Now / Next / Open issues, bump version.
+3. `STATE.md`: update Now / Next / Open issues, set In progress back to `_Nothing._`, bump version.
 4. Commit everything (code + `codeindex/`).
 
 ## Versioning rules

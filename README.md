@@ -66,7 +66,7 @@ Then write `codeindex/MAP.md` and `codeindex/STATE.md`, and paste [`templates/AG
 | `codeindex/codeindex.json` | agent | Systems, units (globs → system), excludes, parsers, visibility rules |
 | `MAP.md` | agent + generated blocks | Overview, systems table, folder tree, where to look, conventions |
 | `INDEX.md` | generated | Every unit and file with a short description |
-| `STATE.md` | agent | Current status, next steps, open issues |
+| `STATE.md` | agent | Current status, what is in progress right now, next steps, open issues |
 | `CHANGELOG.md` | agent | One entry per work session |
 | `systems/<id>.md` | agent + generated block | How a system works, its units |
 | `units/<id>.md` | generated + Notes block | Files → types → members: line, signature, description |
@@ -102,7 +102,7 @@ Example of a unit doc:
 | `scan --check` | Exit 0 up to date · 1 stale · 2 cannot verify (missing tool) |
 | `todo [unit]` | List symbols/files without a description |
 | `find <text>` | Search systems, units, files and symbols → `file:line` |
-| `changes [--since <rev>]` | Commits and changed files by unit since the last `CHANGELOG.md` commit |
+| `changes [--since <rev>]` | Since the last `CHANGELOG.md` commit: STATE's "In progress" note, commits, changed files by unit, new index entries; warns when that work has no CHANGELOG entry (a session that never closed) |
 | `install-hook` | Install the git pre-commit hook |
 | `version` | Print the version |
 

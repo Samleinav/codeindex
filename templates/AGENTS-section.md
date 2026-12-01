@@ -9,6 +9,8 @@ Full reference: `.claude/skills/codeindex/SKILL.md`. Below, `CI` = `node .claude
 
 **After changing code:** one-line doc comment on every new/changed public symbol → new folder/module? add a unit in `codeindex/codeindex.json` → `CI scan` → `CI todo` empty for what you touched → if a system's behaviour or the structure changed, update `codeindex/systems/<id>.md` or `codeindex/MAP.md` (bump version + changelog line).
 
-**Starting a session:** read STATE → newest entries of `codeindex/CHANGELOG.md` → `CI changes` (work not logged yet) → `CI scan --check` (exit 1 = previous agent forgot to scan: run `CI scan` and say so).
+**Starting a session:** read STATE → newest entries of `codeindex/CHANGELOG.md` → `CI changes` (work not logged yet; a WARNING means the previous session never closed: continue from its "In progress" note) → `CI scan --check` (exit 1 = previous agent forgot to scan: run `CI scan` and say so).
 
-**Closing a session** (also when you may run out of quota): `CI scan` → new entry at the top of `codeindex/CHANGELOG.md` (date, agent + model, summary, units, commits, notes for the next agent) → update `codeindex/STATE.md` → commit. Do not edit generated files (`INDEX.md`, `units/*.md` outside their Notes block, `data/state.json`).
+**Before each task:** one line under `## In progress` in `codeindex/STATE.md`: task, files, next step. It is the only trace if you run out of quota before closing.
+
+**Closing a session** (also when you may run out of quota): `CI scan` → new entry at the top of `codeindex/CHANGELOG.md` (date, agent + model, summary, units, commits, notes for the next agent) → update `codeindex/STATE.md` (In progress back to `_Nothing._`) → commit. Do not edit generated files (`INDEX.md`, `units/*.md` outside their Notes block, `data/state.json`).
